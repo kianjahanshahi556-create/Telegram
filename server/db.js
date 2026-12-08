@@ -28,8 +28,6 @@ try {
   console.error('[db] بارگذاری پایگاه‌داده ناموفق بود:', err.message);
 }
 
-let timer = null;
-
 function writeNow() {
   const tmp = `${DB_FILE}.tmp`;
   try {
@@ -45,20 +43,12 @@ export function db() {
   return state;
 }
 
-/** ذخیره‌سازی با تاخیر کوتاه برای جلوگیری از نوشتن‌های پشت‌سرهم. */
+/** ذخیره‌سازی فوری تا داده‌ها با قطع ناگهانی سرور از دست نروند. */
 export function save() {
-  if (timer) return;
-  timer = setTimeout(() => {
-    timer = null;
-    writeNow();
-  }, 120);
+  writeNow();
 }
 
 export function flush() {
-  if (timer) {
-    clearTimeout(timer);
-    timer = null;
-  }
   writeNow();
 }
 
