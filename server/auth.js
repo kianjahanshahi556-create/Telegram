@@ -85,23 +85,60 @@ export function authRequired(req, res, next) {
 }
 
 export function googleEnabled() {
-  return Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET);
+  return Boolean((process.env.GOOGLE_CLIENT_ID || '').trim() && (process.env.GOOGLE_CLIENT_SECRET || '').trim());
 }
 
 export function googleRedirectUri(req) {
-  const base = process.env.PUBLIC_BASE_URL || `${req.protocol}://${req.get('host')}`;
-  return `${base.replace(/\/+$/, '')}/api/auth/google/callback`;
+  const configured = (process.env.GOOGLE_REDIRECT_URI || process.env.PUBLIC_BASE_URL || '').trim();
+  if (configured) {
+    if (configured.includes('/api/auth/google/callback')) return configured.replace(/\/+$/, '');
+    return `${configured.replace(/\/+$/, '')}/api/auth/google/callback`;
+  }
+  const host = req.get('host');
+  return `${req.protocol}://${host}/api/auth/google/callback`;
+}
+
+export function googleConfig(req) {
+  const clientId = (process.env.GOOGLE_CLIENT_ID || '').trim();
+  const clientSecret = (process.env.GOOGLE_CLIENT_SECRET || '').trim();
+  const missing = [];
+  if (!clientId) missing.push('GOOGLE_CLIENT_ID');
+  if (!clientSecret) missing.push('GOOGLE_CLIENT_SECRET');
+  return {
+    enabled: missing.length === 0,
+    clientId,
+    clientSecret,
+    redirectUri: googleRedirectUri(req),
+    missing,
+  };
+}
+
+// state با امضای JWT تا بازگشت از گوگل قابل جعل نباشد (محافظت CSRF)
+export function googleState() {
+  const nonce = crypto.randomBytes(12).toString('hex');
+  return jwt.sign({ sub: 'oauth-state', nonce }, SECRET, { expiresIn: '10m' });
+}
+
+export function verifyGoogleState(state) {
+  if (!state || typeof state !== 'string') return false;
+  try {
+    const payload = jwt.verify(state, SECRET);
+    return payload?.sub === 'oauth-state';
+  } catch {
+    return false;
+  }
 }
 
 export function googleAuthUrl(req) {
+  const { clientId, redirectUri } = googleConfig(req);
   const params = new URLSearchParams({
-    client_id: process.env.GOOGLE_CLIENT_ID,
-    redirect_uri: googleRedirectUri(req),
+    client_id: clientId,
+    redirect_uri: redirectUri,
     response_type: 'code',
     scope: 'openid email profile',
     access_type: 'online',
     prompt: 'select_account',
-    state: signToken('oauth-state'),
+    state: googleState(),
   });
   return `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`;
 }

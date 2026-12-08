@@ -11,9 +11,11 @@ import {
   signToken,
   publicUser,
   googleEnabled,
+  googleConfig,
   googleAuthUrl,
   googleRedirectUri,
   googleExchangeCode,
+  verifyGoogleState,
 } from './auth.js';
 
 const MAX_UPLOAD = 50 * 1024 * 1024;
@@ -122,7 +124,8 @@ export function createApi(io) {
   /* ---------------- Authentication ---------------- */
 
   router.get('/auth/google/status', (req, res) => {
-    res.json({ enabled: googleEnabled() });
+    const config = googleConfig(req);
+    res.json({ enabled: config.enabled, redirectUri: config.redirectUri, missing: config.missing });
   });
 
   router.post('/auth/register', (req, res) => {
@@ -182,10 +185,13 @@ export function createApi(io) {
   });
 
   router.get('/auth/google', (req, res) => {
-    if (!googleEnabled()) {
-      return res
-        .status(503)
-        .json({ error: 'ورود با گوگل پیکربندی نشده است (GOOGLE_CLIENT_ID و GOOGLE_CLIENT_SECRET لازم است)' });
+    const config = googleConfig(req);
+    if (!config.enabled) {
+      const message = `ورود با گوگل پیکربندی نشده است (${config.missing.join(' و ')} لازم است)`;
+      if (req.accepts(['html', 'json']) === 'html') {
+        return res.redirect(`/?oauth_error=${encodeURIComponent(message)}`);
+      }
+      return res.status(503).json({ error: message, missing: config.missing });
     }
     res.redirect(googleAuthUrl(req));
   });
@@ -193,11 +199,12 @@ export function createApi(io) {
   router.get('/auth/google/callback', async (req, res) => {
     const fail = (message) => res.redirect(`/?oauth_error=${encodeURIComponent(message)}`);
     try {
-      if (!googleEnabled()) return fail('ورود با گوگل پیکربندی نشده است');
+      const config = googleConfig(req);
+      if (!config.enabled) return fail('ورود با گوگل پیکربندی نشده است');
       const { code, state, error } = req.query;
       if (error) return fail('ورود با گوگل لغو شد');
       if (!code) return fail('کد ورود گوگل دریافت نشد');
-      if (!state) return fail('درخواست ورود نامعتبر است');
+      if (!verifyGoogleState(String(state || ''))) return fail('درخواست ورود نامعتبر است');
 
       const profile = await googleExchangeCode(String(code), googleRedirectUri(req));
       if (!profile.email) return fail('ایمیل حساب گوگل در دسترس نیست');
