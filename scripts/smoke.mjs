@@ -7,6 +7,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { io } from 'socket.io-client';
 
 const PORT = 4319;
 const BASE = `http://127.0.0.1:${PORT}`;
@@ -323,6 +324,90 @@ try {
 
   const afterLeave = await req(`/api/chats/${channelId}/messages`, { token: token2 });
   check('پس از ترک، دسترسی به پیام‌ها بسته است (403)', afterLeave.status === 403);
+
+  console.log('\n[بلادرنگ و تماس]');
+  const waitEvent = (socket, event, timeout = 6000) =>
+    new Promise((resolve) => {
+      const timer = setTimeout(() => resolve(null), timeout);
+      socket.once(event, (payload) => {
+        clearTimeout(timer);
+        resolve(payload);
+      });
+    });
+
+  const connectSocket = async (token) => {
+    const socket = io(BASE, { auth: { token }, reconnection: false });
+    const ok = await new Promise((resolve) => {
+      const timer = setTimeout(() => resolve(false), 8000);
+      socket.once('connect', () => {
+        clearTimeout(timer);
+        resolve(true);
+      });
+      socket.once('connect_error', () => {
+        clearTimeout(timer);
+        resolve(false);
+      });
+    });
+    return { socket, ok };
+  };
+
+  const c1 = await connectSocket(token1);
+  check('اتصال سوکت کاربر اول', c1.ok);
+  const c2 = await connectSocket(token2);
+  check('اتصال سوکت کاربر دوم', c2.ok);
+
+  const bad = await connectSocket('token-jali');
+  check('سوکت با توکن نامعتبر رد می‌شود', bad.ok === false);
+  bad.socket.close();
+
+  if (c1.ok && c2.ok) {
+    c2.socket.emit('chat:subscribe', { chatId });
+    await new Promise((r) => setTimeout(r, 250));
+    const live = waitEvent(c2.socket, 'message:new');
+    await req(`/api/chats/${chatId}/messages`, {
+      method: 'POST',
+      token: token1,
+      body: { type: 'text', text: 'پیام بلادرنگ' },
+    });
+    const liveMsg = await live;
+    check('پیام جدید بلادرنگ به کاربر دوم رسید', liveMsg?.text === 'پیام بلادرنگ');
+
+    const typingEvent = waitEvent(c2.socket, 'typing');
+    c1.socket.emit('typing', { chatId });
+    const typingPayload = await typingEvent;
+    check('نشانگر «در حال نوشتن» منتقل می‌شود', typingPayload?.user?.name === 'علی رضایی');
+
+    const incoming = waitEvent(c2.socket, 'call:incoming');
+    c1.socket.emit('call:invite', { toUserId: user2.id, video: true });
+    const invite = await incoming;
+    check('سیگنالینگ تماس تصویری به کاربر دوم می‌رسد', invite?.video === true && invite?.fromUser?.name === 'علی رضایی');
+
+    const accepted = waitEvent(c1.socket, 'call:accepted');
+    c2.socket.emit('call:accept', { toUserId: reg1.body.user.id });
+    check('پذیرش تماس به تماس‌گیرنده می‌رسد', Boolean(await accepted));
+
+    const offerEvent = waitEvent(c2.socket, 'call:offer');
+    c1.socket.emit('call:offer', { toUserId: user2.id, sdp: { type: 'offer', sdp: 'v=0-test' } });
+    const offer = await offerEvent;
+    check('انتقال SDP پیشنهاد تماس', offer?.sdp?.sdp === 'v=0-test');
+
+    const endedEvent = waitEvent(c2.socket, 'call:ended');
+    c1.socket.emit('call:end', { toUserId: user2.id, reason: 'hangup' });
+    check('پایان تماس اعلام می‌شود', Boolean(await endedEvent));
+
+    const outsider = await connectSocket(outsiderToken);
+    const leak = waitEvent(outsider.socket, 'message:new', 1500);
+    await req(`/api/chats/${chatId}/messages`, {
+      method: 'POST',
+      token: token1,
+      body: { type: 'text', text: 'پیام خصوصی' },
+    });
+    check('کاربر غیرعضو پیام بلادرنگ دریافت نمی‌کند', (await leak) === null);
+    outsider.socket.close();
+  }
+
+  c1.socket.close();
+  c2.socket.close();
 
   console.log('\n[امنیت پایه]');
   const traversal = await fetch(`${BASE}/api/files/..%2F..%2Fdb.json`, { headers: { Authorization: `Bearer ${token1}` } });

@@ -7,7 +7,8 @@ export function getSocket() {
   if (!socket) {
     socket = io({
       auth: { token: getToken() },
-      transports: ['websocket', 'polling'],
+      // ترتیب پیش‌فرض (polling سپس ارتقا به websocket) در پروکسی هاست پایدارتر است
+      tryAllTransports: true,
       reconnection: true,
       reconnectionDelay: 800,
       reconnectionDelayMax: 4000,
