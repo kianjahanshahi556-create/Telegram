@@ -9,7 +9,7 @@ const DB_FILE = path.join(DATA_DIR, 'db.json');
 fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 
 function emptyState() {
-  return { users: [], chats: [], messages: [], files: [] };
+  return { users: [], chats: [], messages: [], files: [], codes: [] };
 }
 
 let state = emptyState();
@@ -22,6 +22,7 @@ try {
       chats: Array.isArray(parsed.chats) ? parsed.chats : [],
       messages: Array.isArray(parsed.messages) ? parsed.messages : [],
       files: Array.isArray(parsed.files) ? parsed.files : [],
+      codes: Array.isArray(parsed.codes) ? parsed.codes : [],
     };
   }
 } catch (err) {
