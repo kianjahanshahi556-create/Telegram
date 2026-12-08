@@ -189,7 +189,7 @@ export function createApi(io) {
       return res.status(404).json({ error: 'کاربری با این ایمیل ثبت نشده است' });
     }
 
-    const perEmail = takeCodeSlot(`email:${email}`, 6);
+    const perEmail = takeCodeSlot(`email:${email}:${purpose}`, 6);
     if (!perEmail.ok) {
       return res.status(429).json({
         error: perEmail.error || `لطفاً ${perEmail.waitSeconds} ثانیه دیگر دوباره تلاش کنید`,
