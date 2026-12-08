@@ -137,16 +137,16 @@ export function createApi(io) {
   const THROTTLE_WINDOW_MS = 60 * 60 * 1000;
   const codeThrottle = new Map();
 
-  // محدودیت ارسال کد: فاصله حداقل ۴۵ ثانیه و سقف ساعتی برای هر ایمیل/دستگاه
-  function takeCodeSlot(key, maxPerHour) {
+  // محدودیت ارسال کد: فاصله حداقل بین درخواست‌های یک ایمیل و سقف ساعتی
+  function takeCodeSlot(key, maxPerHour, minGapMs) {
     const stamp = Date.now();
     const record = codeThrottle.get(key) || { last: 0, count: 0, windowStart: stamp };
     if (stamp - record.windowStart > THROTTLE_WINDOW_MS) {
       record.count = 0;
       record.windowStart = stamp;
     }
-    if (stamp - record.last < CODE_RESEND_MS) {
-      return { ok: false, waitSeconds: Math.ceil((CODE_RESEND_MS - (stamp - record.last)) / 1000) };
+    if (minGapMs > 0 && stamp - record.last < minGapMs) {
+      return { ok: false, waitSeconds: Math.ceil((minGapMs - (stamp - record.last)) / 1000) };
     }
     if (record.count >= maxPerHour) {
       return { ok: false, error: 'تعداد درخواست کد زیاد بود؛ کمی بعد دوباره تلاش کنید' };
@@ -189,14 +189,14 @@ export function createApi(io) {
       return res.status(404).json({ error: 'کاربری با این ایمیل ثبت نشده است' });
     }
 
-    const perEmail = takeCodeSlot(`email:${email}:${purpose}`, 6);
+    const perEmail = takeCodeSlot(`email:${email}:${purpose}`, 6, CODE_RESEND_MS);
     if (!perEmail.ok) {
       return res.status(429).json({
         error: perEmail.error || `لطفاً ${perEmail.waitSeconds} ثانیه دیگر دوباره تلاش کنید`,
         waitSeconds: perEmail.waitSeconds || 0,
       });
     }
-    const perIp = takeCodeSlot(`ip:${req.ip}`, 40);
+    const perIp = takeCodeSlot(`ip:${req.ip}`, 40, 0);
     if (!perIp.ok) {
       return res.status(429).json({ error: perIp.error || 'درخواست زیاد از این دستگاه؛ کمی بعد تلاش کنید' });
     }
