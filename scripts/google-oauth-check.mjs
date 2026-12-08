@@ -2,6 +2,7 @@
    اجرا: node scripts/google-oauth-check.mjs
    صحت ساخت آدرس authorize، آدرس بازگشت، امضای state و پیام‌های خطا را می‌سنجد. */
 import { spawn } from 'node:child_process';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs';
@@ -52,6 +53,21 @@ async function stopServer(child) {
   await new Promise((r) => setTimeout(r, 400));
 }
 
+// fetch هدر Host را اجازه نمی‌دهد، پس برای تست پروکسی از درخواست خام HTTP استفاده می‌کنیم
+function rawGet(pathname, headers) {
+  return new Promise((resolve, reject) => {
+    const req = http.request(
+      { host: '127.0.0.1', port: PORT, path: pathname, method: 'GET', headers },
+      (res) => {
+        res.resume();
+        res.on('end', () => resolve({ status: res.statusCode, location: res.headers.location }));
+      }
+    );
+    req.on('error', reject);
+    req.end();
+  });
+}
+
 const FAKE_ENV = {
   GOOGLE_CLIENT_ID: 'test-client-id.apps.googleusercontent.com',
   GOOGLE_CLIENT_SECRET: 'test-client-secret',
@@ -91,11 +107,11 @@ ok(
   String(authUrl.searchParams.get('state'))
 );
 
-const proxied = await fetch(`${BASE}/api/auth/google`, {
-  redirect: 'manual',
-  headers: { 'x-forwarded-proto': 'https', host: 'example.test' },
+const proxied = await rawGet('/api/auth/google', {
+  host: 'example.test',
+  'x-forwarded-proto': 'https',
 });
-const proxiedUrl = new URL(proxied.headers.get('location') || '');
+const proxiedUrl = new URL(proxied.location || '');
 ok(
   'پشت پروکسی، آدرس بازگشت https می‌ماند',
   proxiedUrl.searchParams.get('redirect_uri') === 'https://example.test/api/auth/google/callback',
