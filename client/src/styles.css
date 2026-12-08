@@ -1275,3 +1275,64 @@ textarea {
     height: 120px;
   }
 }
+
+/* --- کد تأیید ایمیل --- */
+.auth-method-tabs {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.auth-method-tabs button {
+  flex: 1;
+  padding: 9px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: transparent;
+  color: #8fa3b8;
+  font-family: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+.auth-method-tabs button.active {
+  background: rgba(78, 164, 246, 0.16);
+  border-color: #4ea4f6;
+  color: #ffffff;
+}
+.auth-code-row {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+}
+.auth-code-input {
+  flex: 1;
+  min-width: 0;
+  letter-spacing: 6px;
+  text-align: center;
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+}
+.auth-code-send {
+  flex: 0 0 auto;
+  padding: 0 14px;
+  border-radius: 10px;
+  border: 1px solid #4ea4f6;
+  background: rgba(78, 164, 246, 0.14);
+  color: #4ea4f6;
+  font-family: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.auth-code-send:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.auth-notice {
+  background: rgba(76, 175, 80, 0.14);
+  border: 1px solid rgba(76, 175, 80, 0.3);
+  color: #86d492;
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 13px;
+  line-height: 1.8;
+}
