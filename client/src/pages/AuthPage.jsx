@@ -40,7 +40,7 @@ export default function AuthPage({ onAuthed, initialError }) {
     <div className="auth-page">
       <div className="auth-card">
         <div className="auth-brand">
-          <img src="/logo.webp" alt="Telegram" className="auth-logo" />
+          <img src="/logo.svg" alt="Telegram" className="auth-logo" />
           <h1>Telegram</h1>
           <p>پیام‌رسان سریع، امن و رایگان</p>
         </div>

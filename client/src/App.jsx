@@ -41,7 +41,7 @@ export default function App() {
   if (loading) {
     return (
       <div className="boot">
-        <img src="/logo.webp" alt="Telegram" className="boot-logo" />
+        <img src="/logo.svg" alt="Telegram" className="boot-logo" />
         <div className="boot-text">در حال بارگذاری Telegram...</div>
       </div>
     );

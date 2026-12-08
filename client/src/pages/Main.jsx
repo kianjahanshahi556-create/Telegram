@@ -284,7 +284,7 @@ export default function Main({ user, onLogout, onUserChange }) {
             />
           ) : (
             <div className="welcome">
-              <img src="/logo.webp" alt="Telegram" />
+              <img src="/logo.svg" alt="Telegram" />
               <h2>به Telegram خوش آمدید</h2>
               <p>یک گفتگو را انتخاب کنید یا چت/کانال جدید بسازید.</p>
               <div className="welcome-actions">
