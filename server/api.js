@@ -17,6 +17,8 @@ import {
   googleExchangeCode,
   verifyGoogleState,
 } from './auth.js';
+import { mailConfig, sendMail } from './mailer.js';
+import { issueCode, consumeCode, codeEmail } from './verifyCodes.js';
 
 const MAX_UPLOAD = 50 * 1024 * 1024;
 const MESSAGE_TYPES = new Set(['text', 'voice', 'image', 'video', 'file', 'system']);
@@ -128,6 +130,108 @@ export function createApi(io) {
     res.json({ enabled: config.enabled, redirectUri: config.redirectUri, missing: config.missing });
   });
 
+  /* ---------------- کد تأیید ایمیل ---------------- */
+
+  const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  const CODE_RESEND_MS = 45 * 1000;
+  const THROTTLE_WINDOW_MS = 60 * 60 * 1000;
+  const codeThrottle = new Map();
+
+  // محدودیت ارسال کد: فاصله حداقل ۴۵ ثانیه و سقف ساعتی برای هر ایمیل/دستگاه
+  function takeCodeSlot(key, maxPerHour) {
+    const stamp = Date.now();
+    const record = codeThrottle.get(key) || { last: 0, count: 0, windowStart: stamp };
+    if (stamp - record.windowStart > THROTTLE_WINDOW_MS) {
+      record.count = 0;
+      record.windowStart = stamp;
+    }
+    if (stamp - record.last < CODE_RESEND_MS) {
+      return { ok: false, waitSeconds: Math.ceil((CODE_RESEND_MS - (stamp - record.last)) / 1000) };
+    }
+    if (record.count >= maxPerHour) {
+      return { ok: false, error: 'تعداد درخواست کد زیاد بود؛ کمی بعد دوباره تلاش کنید' };
+    }
+    record.last = stamp;
+    record.count += 1;
+    codeThrottle.set(key, record);
+    return { ok: true };
+  }
+
+  router.get('/auth/email/status', (req, res) => {
+    const config = mailConfig();
+    res.json({
+      enabled: config.enabled,
+      provider: config.provider,
+      from: config.from || null,
+      missing: config.missing,
+    });
+  });
+
+  router.post('/auth/code/request', async (req, res) => {
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    const purpose = req.body?.purpose === 'login' ? 'login' : 'register';
+    if (!EMAIL_RE.test(email)) return res.status(400).json({ error: 'ایمیل معتبر نیست' });
+
+    const config = mailConfig();
+    if (!config.enabled) {
+      return res.status(503).json({
+        error: 'ارسال ایمیل هنوز پیکربندی نشده است',
+        emailEnabled: false,
+        missing: config.missing,
+      });
+    }
+
+    const exists = db().users.some((u) => u.email === email);
+    if (purpose === 'register' && exists) {
+      return res.status(409).json({ error: 'این ایمیل قبلاً ثبت شده است' });
+    }
+    if (purpose === 'login' && !exists) {
+      return res.status(404).json({ error: 'کاربری با این ایمیل ثبت نشده است' });
+    }
+
+    const perEmail = takeCodeSlot(`email:${email}`, 6);
+    if (!perEmail.ok) {
+      return res.status(429).json({
+        error: perEmail.error || `لطفاً ${perEmail.waitSeconds} ثانیه دیگر دوباره تلاش کنید`,
+        waitSeconds: perEmail.waitSeconds || 0,
+      });
+    }
+    const perIp = takeCodeSlot(`ip:${req.ip}`, 40);
+    if (!perIp.ok) {
+      return res.status(429).json({ error: perIp.error || 'درخواست زیاد از این دستگاه؛ کمی بعد تلاش کنید' });
+    }
+
+    const { code, ttlSeconds } = issueCode(email, purpose);
+    const message = codeEmail(code, purpose, ttlSeconds);
+    try {
+      await sendMail({ to: email, subject: message.subject, text: message.text, html: message.html });
+    } catch (err) {
+      const notConfigured = err.code === 'MAIL_NOT_CONFIGURED';
+      return res.status(notConfigured ? 503 : 502).json({
+        error: notConfigured ? 'ارسال ایمیل هنوز پیکربندی نشده است' : `ارسال ایمیل ناموفق بود: ${err.message}`,
+        emailEnabled: !notConfigured,
+        missing: err.missing || [],
+      });
+    }
+
+    res.json({ sent: true, emailEnabled: true, provider: config.provider, expiresIn: ttlSeconds, email });
+  });
+
+  router.post('/auth/login-code', (req, res) => {
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    const code = String(req.body?.code || '').trim();
+    if (!EMAIL_RE.test(email)) return res.status(400).json({ error: 'ایمیل معتبر نیست' });
+    if (!/^\d{6}$/.test(code)) return res.status(400).json({ error: 'کد ۶ رقمی را کامل وارد کنید' });
+
+    const user = db().users.find((u) => u.email === email);
+    if (!user) return res.status(404).json({ error: 'کاربری با این ایمیل ثبت نشده است' });
+
+    const verified = consumeCode(email, 'login', code);
+    if (!verified.ok) return res.status(401).json({ error: verified.error });
+
+    res.json({ token: signToken(user.id), user: publicUser(user) });
+  });
+
   router.post('/auth/register', (req, res) => {
     const email = String(req.body?.email || '').trim().toLowerCase();
     const password = String(req.body?.password || '');
@@ -153,6 +257,20 @@ export function createApi(io) {
       return res.status(409).json({ error: 'این نام کاربری قبلاً گرفته شده است' });
     }
 
+    // اگر ارسال ایمیل پیکربندی شده باشد، ثبت‌نام نیازمند کد تأیید ایمیل است
+    let emailVerified = false;
+    if (mailConfig().enabled) {
+      const code = String(req.body?.code || '').trim();
+      if (!code) {
+        return res.status(400).json({ error: 'کد تأیید ایمیل را وارد کنید', needCode: true });
+      }
+      const verified = consumeCode(email, 'register', code);
+      if (!verified.ok) {
+        return res.status(400).json({ error: verified.error, needCode: true });
+      }
+      emailVerified = true;
+    }
+
     const user = {
       id: uid(),
       email,
@@ -162,6 +280,7 @@ export function createApi(io) {
       bio: '',
       avatarFileId: null,
       googleId: null,
+      emailVerified,
       createdAt: now(),
     };
     db().users.push(user);

@@ -68,6 +68,7 @@ export function publicUser(user) {
     avatarFileId: user.avatarFileId || null,
     hasPassword: Boolean(user.passwordHash),
     hasGoogle: Boolean(user.googleId),
+    emailVerified: Boolean(user.emailVerified),
     createdAt: user.createdAt,
   };
 }
