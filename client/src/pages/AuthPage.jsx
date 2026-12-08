@@ -8,12 +8,20 @@ export default function AuthPage({ onAuthed, initialError }) {
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(initialError || '');
-  const [google, setGoogle] = useState({ enabled: false, checked: false });
+  const [google, setGoogle] = useState({ enabled: false, checked: false, redirectUri: '', missing: [] });
+  const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     api('/auth/google/status')
-      .then((data) => setGoogle({ enabled: Boolean(data.enabled), checked: true }))
-      .catch(() => setGoogle({ enabled: false, checked: true }));
+      .then((data) =>
+        setGoogle({
+          enabled: Boolean(data.enabled),
+          checked: true,
+          redirectUri: data.redirectUri || '',
+          missing: Array.isArray(data.missing) ? data.missing : [],
+        })
+      )
+      .catch(() => setGoogle({ enabled: false, checked: true, redirectUri: '', missing: [] }));
   }, []);
 
   const submit = async (event) => {
@@ -34,6 +42,18 @@ export default function AuthPage({ onAuthed, initialError }) {
 
   const startGoogle = () => {
     window.location.href = '/api/auth/google';
+  };
+
+  const redirectUri = google.redirectUri || `${window.location.origin}/api/auth/google/callback`;
+
+  const copyRedirect = async () => {
+    try {
+      await navigator.clipboard.writeText(redirectUri);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setCopied(false);
+    }
   };
 
   return (
@@ -109,7 +129,7 @@ export default function AuthPage({ onAuthed, initialError }) {
           className="btn-google"
           onClick={startGoogle}
           disabled={google.checked && !google.enabled}
-          title={google.checked && !google.enabled ? 'ورود با گوگل نیازمند تنظیم GOOGLE_CLIENT_ID و GOOGLE_CLIENT_SECRET است' : ''}
+          title={google.checked && !google.enabled ? 'ورود با گوگل نیازمند ثبت GOOGLE_CLIENT_ID و GOOGLE_CLIENT_SECRET است' : ''}
         >
           <svg viewBox="0 0 48 48" aria-hidden="true">
             <path
@@ -133,9 +153,28 @@ export default function AuthPage({ onAuthed, initialError }) {
         </button>
 
         {google.checked && !google.enabled && (
-          <p className="auth-hint">
-            برای فعال‌سازی ورود با گوگل، مقادیر GOOGLE_CLIENT_ID و GOOGLE_CLIENT_SECRET را در تنظیمات برنامه ثبت کنید.
-          </p>
+          <div className="auth-hint">
+            <strong>ورود با گوگل هنوز فعال نشده است</strong>
+            <ol>
+              <li>در Google Cloud Console → Credentials یک OAuth client از نوع «Web application» بسازید.</li>
+              <li>این آدرس را در «Authorized redirect URIs» ثبت کنید:</li>
+            </ol>
+            <div className="auth-hint-row">
+              <code className="auth-hint-code">{redirectUri}</code>
+              <button type="button" className="auth-hint-copy" onClick={copyRedirect}>
+                {copied ? 'کپی شد' : 'کپی'}
+              </button>
+            </div>
+            <ol start={3}>
+              <li>
+                Client ID و Client secret را در Settings → Environment variables با نام‌های GOOGLE_CLIENT_ID و
+                GOOGLE_CLIENT_SECRET ثبت کنید.
+              </li>
+            </ol>
+            {google.missing.length > 0 && (
+              <p className="auth-hint-missing">متغیرهای ثبت‌نشده: {google.missing.join('، ')}</p>
+            )}
+          </div>
         )}
 
         <p className="auth-foot">با ورود، قوانین استفاده از سرویس را می‌پذیرید.</p>
