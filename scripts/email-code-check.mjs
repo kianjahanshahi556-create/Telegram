@@ -62,7 +62,7 @@ function startSmtp() {
 
   return new Promise((resolve, reject) => {
     server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => resolve({ server, port: server.address().port, messages }));
+    server.listen(0, () => resolve({ server, port: server.address().port, messages }));
   });
 }
 
@@ -114,7 +114,7 @@ async function waitFor(fn, timeoutMs = 10000, interval = 120) {
 async function freePort() {
   return new Promise((resolve) => {
     const probe = net.createServer();
-    probe.listen(0, '127.0.0.1', () => {
+    probe.listen(0, () => {
       const port = probe.address().port;
       probe.close(() => resolve(port));
     });
